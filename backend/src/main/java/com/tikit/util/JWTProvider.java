@@ -13,11 +13,17 @@ import javax.crypto.SecretKey;
 import java.util.Date;
 import java.util.UUID;
 
+import java.nio.charset.StandardCharsets;
+
 @Component
 public class JWTProvider {
 
     @Value("${jwt.secret}")
     private String secret;
+
+    // RAG 서버 통신 전용 인증 키
+    @Value("${rag.service.secret:}")
+    private String ragServiceSecret;
 
     private SecretKey secretKey;
     public static final String RAG_SERVICE_TOKEN_TYPE = "RAG_SERVICE";
@@ -46,14 +52,29 @@ public class JWTProvider {
                 .compact();
     }
 
+    // RAG 서버 통신 전용 토큰 발급
     public String generateRagServiceToken() {
+        // RAG 인증 키 설정 여부 확인
+        if (ragServiceSecret == null || ragServiceSecret.isBlank()) {
+            throw new IllegalStateException("RAG_SERVICE_SECRET is not configured");
+        }
+
+        // 회원 인증 키와 RAG 인증 키 중복 방지
+        if (ragServiceSecret.equals(secret)) {
+            throw new IllegalStateException("RAG_SERVICE_SECRET must differ from JWT_SECRET");
+        }
+
+        // RAG 서비스 전용 서명 키 생성
+        SecretKey ragSecretKey = Keys.hmacShaKeyFor(ragServiceSecret.getBytes(StandardCharsets.UTF_8));
+
         Date now = new Date();
+
         return Jwts.builder()
                 .subject(RAG_SERVICE_SUBJECT)
                 .claim("tokenType", RAG_SERVICE_TOKEN_TYPE)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + 60_000))
-                .signWith(secretKey, Jwts.SIG.HS256)
+                .signWith(ragSecretKey, Jwts.SIG.HS256)
                 .compact();
     }
 
