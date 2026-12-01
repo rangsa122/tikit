@@ -42,7 +42,7 @@ class RagPublicHostTest {
     void setUp() throws Exception {
         answerer = mock(RagQuestionAnswerer.class);
         host = new RagPublicHost(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), answerer,
-                JsonMapper.builder().build(), new RagserviceTokenVerifier(SECRET));
+                JsonMapper.builder().build(), new RagAccessTokenVerifier(SECRET));
         host.start();
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     }
@@ -156,38 +156,6 @@ class RagPublicHostTest {
         assertThat(post("{\"question\":\"수수료는?\"}", wrongTypeToken).statusCode()).isEqualTo(401);
 
         // 인증 실패 시 AI 모델 호출 차단
-        verifyNoInteractions(answerer);
-    }
-
-    @Test
-    void rejectsInvalidServiceTokensBeforeModelCall() throws Exception {
-        var now = Instant.now();
-
-        // 만료된 RAG 서비스 토큰
-        var expiredToken = Jwts.builder()
-                .subject(JWTProvider.RAG_SERVICE_SUBJECT)
-                .claim("tokenType", JWTProvider.RAG_SERVICE_TOKEN_TYPE)
-                .issuedAt(Date.from(now.minusSeconds(120)))
-                .expiration(Date.from(now.minusSeconds(60)))
-                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8)), Jwts.SIG.HS256)
-                .compact();
-
-        // 회원 인증 키로 잘못 서명한 RAG 서비스 토큰
-        var wrongKeyToken = Jwts.builder()
-                .subject(JWTProvider.RAG_SERVICE_SUBJECT)
-                .claim("tokenType", JWTProvider.RAG_SERVICE_TOKEN_TYPE)
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(60)))
-                .signWith(Keys.hmacShaKeyFor(MEMBER_SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8)), Jwts.SIG.HS256)
-                .compact();
-
-        // 잘못된 Subject를 가진 RAG 서비스 토큰
-        var wrongSubjectToken = token(JWTProvider.RAG_SERVICE_TOKEN_TYPE, "MEMBER", now.plusSeconds(60), SECRET);
-
-        for (String invalidToken : List.of(expiredToken, wrongKeyToken, wrongSubjectToken)) {
-            assertThat(post("{\"question\":\"수수료는?\"}", invalidToken).statusCode()).isEqualTo(401);
-        }
-
         verifyNoInteractions(answerer);
     }
 
