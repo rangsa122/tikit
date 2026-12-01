@@ -253,7 +253,8 @@ class BookingControllerTest {
     }
 
     private BookingResponseDTO response(BookingStatus status) {
-        return new BookingResponseDTO(100L, 10L, 5L, "테스트 공연", null, status,
+        return new BookingResponseDTO(100L, 10L, 5L, "테스트 공연", null, null, status,
                 List.of(), 250_000L, null, null, null, null, null, null, null);
     }
+
 }

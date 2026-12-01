@@ -170,7 +170,7 @@ class BookingQueryControllerTest {
     }
 
     private BookingResponseDTO response() {
-        return new BookingResponseDTO(100L, 10L, 5L, "테스트 공연", null, BookingStatus.PENDING_PAYMENT,
+        return new BookingResponseDTO(100L, 10L, 5L, "테스트 공연", null, null, BookingStatus.PENDING_PAYMENT,
                 List.of(), 250_000L, null, null, null, null, null, null, null);
     }
 }
