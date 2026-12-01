@@ -26,17 +26,21 @@ import java.util.concurrent.CountDownLatch;
 /** 호스트 PC에서만 실행한다. Spring Boot 전체 앱이나 DB를 시작하지 않는다. */
 public final class RagPublicHostMain {
     public static void main(String[] args) throws Exception {
-        var secret = System.getenv("JWT_SECRET");
+
+        // 환경변수에서 RAG 전용 인증 키 조회
+        var secret = System.getenv("RAG_SERVICE_SECRET");
+
+        // 환경변수 미설정 시 외부 설정 파일에서 조회
         if (secret == null || secret.isBlank()) {
             var properties = new Properties();
             var file = Path.of(env("RAG_HOST_SECRET_FILE", "src/main/resources/secrets.properties"));
             try (var input = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 properties.load(input);
             }
-            secret = properties.getProperty("JWT_SECRET");
+            secret = properties.getProperty("RAG_SERVICE_SECRET");
         }
         if (secret == null || secret.isBlank()) {
-            throw new IllegalStateException("The host requires the existing project JWT_SECRET. Do not commit it.");
+            throw new IllegalStateException("RAG_SERVICE_SECRET is not configured");
         }
         var verifier = new RagAccessTokenVerifier(secret);
         var ollama = new RagOllamaProperties(URI.create(env("RAG_OLLAMA_BASE_URL", "http://127.0.0.1:11434")),
