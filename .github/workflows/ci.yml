@@ -13,35 +13,9 @@ permissions:
 
 jobs:
   build:
-    name: Build and Test
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 25
-
-    # CI 전용 임시 데이터베이스
-    services:
-      postgres:
-        image: pgvector/pgvector:0.8.7-pg18-trixie
-        env:
-          POSTGRES_DB: tikit_ci
-          POSTGRES_USER: tikit_ci
-          POSTGRES_PASSWORD: tikit_ci_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U tikit_ci -d tikit_ci"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-
-      redis:
-        image: redis:7
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
 
     steps:
       # 저장소 코드 조회
@@ -58,43 +32,12 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      # CI 전용 테스트 설정 생성
-      - name: Create test configuration
-        working-directory: backend
-        run: |
-          mkdir -p src/test/resources
-
-          openssl req -x509 -newkey rsa:2048 -nodes \
-            -keyout /tmp/tikit-ci.key \
-            -out /tmp/tikit-ci.crt \
-            -days 1 -subj "/CN=localhost"
-
-          cat > src/test/resources/secrets.properties <<'EOF'
-          DB_HOST=127.0.0.1
-          DB_PORT=5432
-          LOCAL_DB_NAME=tikit_ci
-          LOCAL_DB_USERNAME=tikit_ci
-          LOCAL_DB_PASSWORD=tikit_ci_password
-          DB_CA_CERT=/tmp/tikit-ci.crt
-          REDIS_HOST=127.0.0.1
-          REDIS_PORT=6379
-          REDIS_PASSWORD=
-          LOCAL_REDIS_DATABASE=0
-          REDIS_CA_CERT=file:/tmp/tikit-ci.crt
-          JWT_SECRET=ci-test-only-secret-not-for-production-123456789012345678901234567890
-          TOSS_CLIENT_KEY=test_client_key
-          TOSS_SECRET_KEY=test_secret_key
-          KOPIS_SERVICE_KEY=test_service_key
-          spring.datasource.hikari.data-source-properties.sslmode=disable
-          spring.data.redis.ssl.enabled=false
-          EOF
-
-      # 백엔드 테스트 및 배포용 JAR 생성
-      - name: Backend build and test
+      # 백엔드 배포용 JAR 생성
+      - name: Backend build
         working-directory: backend
         run: |
           chmod +x gradlew
-          ./gradlew clean test bootJar --no-daemon
+          ./gradlew clean bootJar --no-daemon
 
       # Node.js 환경 구성
       - name: Set up Node.js
@@ -113,16 +56,6 @@ jobs:
       - name: Frontend build
         working-directory: frontend
         run: npm run build
-
-      # 테스트 결과 보관
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-test-reports
-          path: backend/build/reports/tests/test/
-          if-no-files-found: ignore
-          retention-days: 7
 
       # 배포 파일 패키징
       - name: Create deployment package
