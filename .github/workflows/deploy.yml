@@ -1,0 +1,80 @@
+
+name: TIKIT CD
+
+on:
+  push:
+    branches: [ dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 동시 배포 방지
+concurrency:
+  group: tikit-production
+  cancel-in-progress: false
+
+jobs:
+  # CI 통과 후 배포 진행
+  build:
+    if: github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to AWS
+    needs: build
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    environment: tikit-production
+
+    steps:
+      # CI에서 생성한 배포 파일 다운로드
+      - name: Download deployment package
+        uses: actions/download-artifact@v4
+        with:
+          name: tikit-deployment
+
+      # SSH 인증 및 서버 검증 설정
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.TIKIT_DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.TIKIT_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" \
+            > "$HOME/.ssh/tikit-deploy"
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/tikit-deploy"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      # AWS 배포 스크립트 실행
+      - name: Deploy application
+        env:
+          DEPLOY_HOST: ${{ vars.TIKIT_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.TIKIT_DEPLOY_USER }}
+        run: |
+          test -s deployment.tar.gz
+
+          ssh -T \
+            -i "$HOME/.ssh/tikit-deploy" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            "$DEPLOY_USER@$DEPLOY_HOST" deploy \
+            < deployment.tar.gz
+
+      # 임시 SSH 개인키 제거
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/tikit-deploy"

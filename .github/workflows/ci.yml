@@ -1,0 +1,82 @@
+
+name: TIKIT CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      # 저장소 코드 조회
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Java 환경 구성
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # 백엔드 배포용 JAR 생성
+      - name: Backend build
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          ./gradlew clean bootJar --no-daemon
+
+      # Node.js 환경 구성
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # 프론트엔드 의존성 설치
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # 프론트엔드 빌드
+      - name: Frontend build
+        working-directory: frontend
+        run: npm run build
+
+      # 배포 파일 패키징
+      - name: Create deployment package
+        run: |
+          mkdir -p package/frontend
+
+          cp backend/build/libs/tikit-0.0.1-SNAPSHOT.jar \
+            package/backend.jar
+
+          cp -a frontend/dist/. package/frontend/
+
+          tar -czf deployment.tar.gz \
+            -C package backend.jar frontend
+
+          test -s deployment.tar.gz
+
+      # 배포 파일 보관
+      - name: Upload deployment package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tikit-deployment
+          path: deployment.tar.gz
+          if-no-files-found: error
+          retention-days: 3
