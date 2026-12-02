@@ -3,15 +3,12 @@ package com.tikit.rag.remote;
 import com.tikit.rag.exception.RagSearchUnavailableException;
 import com.tikit.rag.service.RagQuestionService;
 import com.tikit.util.JWTProvider;
-import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -25,26 +22,28 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class RemoteRagQuestionClientTest {
     private MockRestServiceServer server;
     private RemoteRagQuestionClient client;
-    private MockHttpServletRequest request;
+    private JWTProvider jwtProvider;
 
     @BeforeEach
     void setUp() {
         var builder = RestClient.builder().baseUrl("https://shared.example.test");
+
         server = MockRestServiceServer.bindTo(builder).build();
-        request = new MockHttpServletRequest();
-        request.addHeader("Authorization", "Bearer first-user-token");
-        var beans = new StaticListableBeanFactory();
-        beans.addBean("request", request);
-        var jwtProvider = mock(JWTProvider.class);
+
+        jwtProvider = mock(JWTProvider.class);
+
         when(jwtProvider.generateRagServiceToken()).thenReturn("backend-rag-test-token");
-        client = new RemoteRagQuestionClient(builder.build(), beans.getBeanProvider(HttpServletRequest.class), jwtProvider);
+
+        client = new RemoteRagQuestionClient(builder.build(), jwtProvider);
     }
 
     @Test
-    void forwardsEachCallersExistingLoginTokenAndReturnsAnswerAndSources() {
-        for (var token : java.util.List.of("first-user-token", "second-user-token")) {
-            request.removeHeader("Authorization");
-            request.addHeader("Authorization", "Bearer " + token);
+    void sendsServiceTokenForEachQuestionAndReturnsAnswerAndSources() {
+        when(jwtProvider.generateRagServiceToken()).thenReturn("first-service-token", "second-service-token");
+
+        for (var token : java.util.List.of(
+                "first-service-token", "second-service-token")) {
+
             server.expect(requestTo("https://shared.example.test/api/v1/rag/questions"))
                     .andExpect(header("Authorization", "Bearer " + token))
                     .andExpect(jsonPath("$.question").value("수수료는?"))
@@ -55,11 +54,11 @@ class RemoteRagQuestionClientTest {
             server.verify();
             server.reset();
         }
+        verify(jwtProvider, times(2)).generateRagServiceToken();
     }
 
     @Test
-    void relaysAnonymousQuestionsUsingTheServerToken() {
-        request.removeHeader("Authorization");
+    void relaysQuestionsUsingOnlyTheServiceToken() {
         server.expect(requestTo("https://shared.example.test/api/v1/rag/questions"))
                 .andExpect(header("Authorization", "Bearer backend-rag-test-token"))
                 .andExpect(jsonPath("$.question").value("수수료는?"))
@@ -67,6 +66,7 @@ class RemoteRagQuestionClientTest {
 
         assertThat(client.answer("수수료는?").sources().getFirst().documentTitle()).isEqualTo("환불 안내");
         server.verify();
+        verify(jwtProvider).generateRagServiceToken();
     }
 
     @Test

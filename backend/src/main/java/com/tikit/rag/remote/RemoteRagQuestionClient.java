@@ -6,8 +6,6 @@ import com.tikit.rag.exception.RagSearchUnavailableException;
 import com.tikit.rag.service.RagQuestionAnswerer;
 import com.tikit.rag.service.RagQuestionService;
 import com.tikit.util.JWTProvider;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
@@ -15,31 +13,24 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-/** 로그인 토큰 또는 백엔드 전용 토큰으로 공용 RAG API를 호출한다. */
+/** RAG 전용 서비스 토큰으로 공용 RAG API를 호출한다. */
 @Service
 @ConditionalOnProperty(name = "rag.mode", havingValue = "remote")
 public class RemoteRagQuestionClient implements RagQuestionAnswerer {
     private final RestClient client;
-    private final ObjectProvider<HttpServletRequest> requests;
     private final JWTProvider jwtProvider;
 
     public RemoteRagQuestionClient(@Qualifier("ragRemoteRestClient") RestClient client,
-                                   ObjectProvider<HttpServletRequest> requests,
-                                   JWTProvider jwtProvider) {
+            JWTProvider jwtProvider) {
         this.client = client;
-        this.requests = requests;
         this.jwtProvider = jwtProvider;
     }
 
     @Override
     public RagQuestionResponse answer(String question) {
         try {
-            var authorization = requests.getObject().getHeader(HttpHeaders.AUTHORIZATION);
-            if (authorization == null) {
-                authorization = "Bearer " + jwtProvider.generateRagServiceToken();
-            } else if (!authorization.startsWith("Bearer ")) {
-                throw new RagSearchUnavailableException();
-            }
+            // 로그인 여부와 관계없이 RAG 전용 서비스 토큰 발급
+            var authorization = "Bearer " + jwtProvider.generateRagServiceToken();
             var result = client.post().uri("/api/v1/rag/questions")
                     .header(HttpHeaders.AUTHORIZATION, authorization)
                     .contentType(MediaType.APPLICATION_JSON).body(new RagQuestionRequest(question))
